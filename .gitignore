@@ -1,0 +1,42 @@
+# Python virtual environments & caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local runtime data & generated outputs
+*.sqlite3
+*.db
+outputs/*
+!outputs/README.txt
+*.log.jsonl
+*.edw
+*.sha256
+*.manifest.json
+
+# Environment & secrets
+.env
+.env.*
+
+# Build & packaging
+build/
+dist/
+*.egg-info/
+
+# IDE & OS files
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+
+.git-backup
+.env
+.env.*
+!.env.example
+node_modules/

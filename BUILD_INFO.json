@@ -1,0 +1,176 @@
+{
+  "name": "EDWIN Windows AI Assistant MK III",
+  "version": "3.0",
+  "created_utc": "2026-12-01T14:28:06.690680+00:00",
+  "packaged_files": 32,
+  "python": ">=3.11",
+  "platform": "Windows 10/11 (desktop features)",
+  "checks": {
+    "backend_unit_tests": "30 passed",
+    "browser_smoke": "passed with Edge headless and mocked companion",
+    "windows_desktop_live": "live internet search speed/exactness and creator lock verified",
+    "third_party_models_and_keys": "not bundled"
+  },
+  "contents": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "bytes": 846,
+      "sha256": "b622b6b09613b2e4ae26f0a2ace8e6e769412390b4cbcaa9efdebdbe20d1ca15"
+    },
+    {
+      "path": ".gitignore",
+      "bytes": 399,
+      "sha256": "4f32a4a4c8a24384886db68b2f78a3d67be8a264e762b855d25c44d2dac460ef"
+    },
+    {
+      "path": "backend/__init__.py",
+      "bytes": 43,
+      "sha256": "a6a4fedff170e00186631127993394dddcd21db2e5bb177c4edf385768fbe8cb"
+    },
+    {
+      "path": "backend/actions.py",
+      "bytes": 30892,
+      "sha256": "910a4a86bea4fe4adb2ae0186b95ab5443224b410a85ad415f5005409f90925a"
+    },
+    {
+      "path": "backend/agent.py",
+      "bytes": 17136,
+      "sha256": "a7014c7886ea26d2f51b24c09fef0ef5c09978f40df8f18e7a2d403fff3af570"
+    },
+    {
+      "path": "backend/archive_tools.py",
+      "bytes": 11212,
+      "sha256": "2cd552e8c9a041cedd27f26204e4acfa9b937f63751e4363b63898e7fd6d2a02"
+    },
+    {
+      "path": "backend/biometrics.py",
+      "bytes": 2912,
+      "sha256": "2bbd0dc4e0edf58f679487ba348ad569085f896f0169fbc24805cdcc92f5a980"
+    },
+    {
+      "path": "backend/internet.py",
+      "bytes": 30093,
+      "sha256": "7584cd541104434b265648f0ca9c95dd61293dad4b1a6c876a25b6a33f0a080d"
+    },
+    {
+      "path": "backend/memory_store.py",
+      "bytes": 2677,
+      "sha256": "8da8c13df8b2c692088d6415975a4fa65d1547833bb1601962adcb7b72516bc2"
+    },
+    {
+      "path": "backend/neural_lipsync.py",
+      "bytes": 1812,
+      "sha256": "6168fc07fea79182f101b70ef4c16cb0d7ffc84c7b20327a0369b3b2c6f40306"
+    },
+    {
+      "path": "backend/screen_vision.py",
+      "bytes": 24433,
+      "sha256": "8d92652a913a96c9ac91a28161d315baed94934eb09e531c17493f620fbe4b77"
+    },
+    {
+      "path": "backend/speech_engine.py",
+      "bytes": 6723,
+      "sha256": "35c294cc47d91a47e31035e300a48dc8e3d0cd8db005ae6132f6fa8384933264"
+    },
+    {
+      "path": "backend/task_store.py",
+      "bytes": 1287,
+      "sha256": "cd04d2b7f969dc814129f317e51f51fa911a1b56d1eefb98330baeedfb824337"
+    },
+    {
+      "path": "docs/DEVELOPER_GUIDE.md",
+      "bytes": 17133,
+      "sha256": "25081075df01dc970d734d1f7f14da6a4b54ee7cc5fab502ce3e907be8f388aa"
+    },
+    {
+      "path": "edwin_cli.py",
+      "bytes": 5631,
+      "sha256": "638ca805b6f5cc9728af117495bf43c20b1db975bbfe405c2e40959fc2f3fe00"
+    },
+    {
+      "path": "INSTALL_ADVANCED_FEATURES.bat",
+      "bytes": 568,
+      "sha256": "187b708a51aab8644754e923a8a3c05653a310a34a3fa099024479733218559b"
+    },
+    {
+      "path": "INSTALL_BROWSER_AUTOMATION.bat",
+      "bytes": 385,
+      "sha256": "02c47d89e7be031266508f66c24779a1da4f1c25d298c48e4603243da55ad7dd"
+    },
+    {
+      "path": "LICENSE",
+      "bytes": 1093,
+      "sha256": "cab5e479ba529f4074757761f669de561731939a3ad4dfca539bb7d557dd96c2"
+    },
+    {
+      "path": "outputs/README.txt",
+      "bytes": 135,
+      "sha256": "0ac1f1e53ff922c5f70cbfed70f4701627c4200558596399b77ba207e5fddcbc"
+    },
+    {
+      "path": "QUICKSTART_WINDOWS.md",
+      "bytes": 2060,
+      "sha256": "c31f0125700201f087a9009b102ff90275aea96e57628e33506e01bb821872a1"
+    },
+    {
+      "path": "README.md",
+      "bytes": 8954,
+      "sha256": "f84372579757d6e25ca8f3370fa4d19587253136de6f8b79a4195df5acf8734f"
+    },
+    {
+      "path": "README_FIRST.txt",
+      "bytes": 6393,
+      "sha256": "cc22d583effe793b58e668e0df9f3df428771921c2a07e68118d0c82fe19f697"
+    },
+    {
+      "path": "requirements-optional.txt",
+      "bytes": 403,
+      "sha256": "bc90f0fbe1fe1cef277620fb71bb79845532d1d60f8a464643b6a4c780c3dd31"
+    },
+    {
+      "path": "requirements.txt",
+      "bytes": 286,
+      "sha256": "a6e757a375cfe0a352364ac0e4b7692fc90c85653ef2733bd0ca689aea9c042b"
+    },
+    {
+      "path": "RUN_TESTS.bat",
+      "bytes": 350,
+      "sha256": "edea97bdb2555267da9825a5a7ce3bc12279494c31ef057fca4e6eafa1e8d128"
+    },
+    {
+      "path": "SAFETY_AND_FEATURES.md",
+      "bytes": 1544,
+      "sha256": "91f8a3e914c24613675430b3e559863484614ce9b7343bbe67f77ef0c39a8f33"
+    },
+    {
+      "path": "server.py",
+      "bytes": 23907,
+      "sha256": "52b2b195abf472260b07cdee315ebc6c7d8df4308833caf5f45cbe274b6319d4"
+    },
+    {
+      "path": "START_EDWIN.bat",
+      "bytes": 882,
+      "sha256": "58f88c73851aba739d9a0b195611c054edf76148d0f775ee72f8ced5d1884c56"
+    },
+    {
+      "path": "tests/browser_smoke.py",
+      "bytes": 13120,
+      "sha256": "664cef59366ee05ea7b6495d2b392780a07d2dc9672e0c97b65d6fb8f578828d"
+    },
+    {
+      "path": "tests/test_advanced.py",
+      "bytes": 8858,
+      "sha256": "eeb46c5aba3e4f537d1de3fe73233a5a6dd35f467dcbd296aef50aec7e67ab20"
+    },
+    {
+      "path": "tests/test_backend.py",
+      "bytes": 17848,
+      "sha256": "4622cdb757874621aef9f63cc589479a9c316436a475744aed51a2b0e8637bfd"
+    },
+    {
+      "path": "ui/index.html",
+      "bytes": 765000,
+      "sha256": "4590ed16a6b573d8fba3a197a8ef507fbeb26ca093db10b0c7b8709bbe31a88a"
+    }
+  ]
+}

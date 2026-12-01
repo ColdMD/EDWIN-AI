@@ -1,0 +1,9 @@
+# Optional, can be installed independently on Windows after the base setup.
+# Standard WinZip-compatible AES-256 ZIP encryption
+pyzipper>=0.3.6,<1
+# Local biometric enrollment/verification; replaces opencv-python if installed
+opencv-contrib-python>=4.8,<5
+# Multilingual local Whisper speech recognition; downloads model weights first use
+faster-whisper>=1.1,<2
+# Only for developer tests
+pytest>=8,<10
