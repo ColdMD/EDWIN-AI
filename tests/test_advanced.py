@@ -64,7 +64,7 @@ def test_aes256_gcm_confidentiality_tamper_and_wrong_password(source,tmp_path):
   decrypt_edw(damaged,dec,'strong password 🔐')
  assert not dec.exists()
 
-def test_archive_safety_invalid_configuration(source,tmp_path):
+def test_archive_safety_invalid_configuration(source,tmp_path,monkeypatch):
  with pytest.raises(ArchiveError,match='password protection'):
   create_archive(source,tmp_path/'out.zip',fmt='zip',password='abc')
  with pytest.raises(ArchiveError,match='requires a nonempty password'):
@@ -73,6 +73,7 @@ def test_archive_safety_invalid_configuration(source,tmp_path):
   create_archive(source,tmp_path/'out.zip',threads=0)
  with pytest.raises(ArchiveError,match='outside'):
   create_archive(source,source/'inner.zip')
+ monkeypatch.setattr('backend.archive_tools._find_7z',lambda:None)
  with pytest.raises(ArchiveError,match='7-Zip|Windows SFX'):
   create_archive(source,tmp_path/'out.exe',fmt='sfx')
 
