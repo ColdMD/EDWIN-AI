@@ -136,9 +136,11 @@ async def smoke():
         await page.wait_for_function("document.querySelector('#agentProgress').textContent.includes('Finished')",timeout=12000)
         print('Result (Manual Approve):',await page.locator('#agentProgress').text_content())
         await page.evaluate("() => { state.connected=false; window.__keylessSpoken=[]; window.__origSpeak=window.speak; window.speak=(t,f,l)=>window.__keylessSpoken.push({t,l}); }")
+        previous_assistant_count=await page.locator('#chatlog .message.assistant').count()
         await page.locator('#command').fill('latest space news')
         await page.locator('#commandForm button[type=submit]').click()
-        await page.get_by_text('Space news summary from live search.',exact=False).wait_for(timeout=5000)
+        current_reply=page.locator('#chatlog .message.assistant').nth(previous_assistant_count).locator('p')
+        await current_reply.get_by_text('Space news summary from live search.',exact=True).wait_for(timeout=5000)
         await page.wait_for_function("window.__keylessSpoken.length === 1",timeout=5000)
         assert await page.locator('#sourcePanel a.source-link').count()>=1
         await page.locator('#command').fill('describe my screen')
