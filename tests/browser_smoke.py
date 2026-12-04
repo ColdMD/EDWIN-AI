@@ -27,6 +27,7 @@ async def smoke():
         page=await browser.new_page(viewport={'width':1440,'height':900})
         errors=[]
         page.on('pageerror',lambda e:errors.append(str(e)))
+        captured_search=[]
         async def fulfill(route):
             url=route.request.url
             if url.endswith('/agent/plan'):
@@ -42,6 +43,7 @@ async def smoke():
             elif url.endswith('/system'):
                 body={'cpu':10,'memory':34,'platform':'WINDOWS'}
             elif url.endswith('/assistant/reply'):
+                captured_search.append(route.request.post_data_json)
                 body={'reply':'Space news summary from live search.','query':'latest space news',
                       'sources':[{'title':'NASA News','uri':'https://www.nasa.gov/'}]}
             elif url.endswith('/screen/analyze'):
@@ -52,13 +54,27 @@ async def smoke():
         await page.set_content(html,wait_until='domcontentloaded')
         await page.wait_for_timeout(800)
         print('Title:',await page.title())
-        print('Bridge:',await page.locator('#agentConnection').text_content())
         captured_plan={}
-        assert await page.locator('#agentConnection').text_content()=='AGENT MODE ON'
         assert await page.locator('#avatar').is_visible()
         assert await page.locator('#agentMode').is_checked()
-        assert await page.locator('#agentPanel').is_visible()
-        assert await page.locator('#agentSendBtn').is_visible()
+        assert not await page.locator('#agentPanel').is_visible()
+        assert not await page.locator('#agentSendBtn').is_visible()
+        assert await page.locator('#chatlog .message.sys p').inner_text()=='EDWIN online.'
+        assert await page.locator('#chatlog .message.sys strong').inner_text()=='SYS'
+        assert await page.locator('#messageCount').is_hidden()
+        assert await page.locator('#commandForm .drop').is_visible()
+        assert await page.locator('#commandForm .mbtn').is_visible()
+        assert await page.locator('#commandForm .xbtn').is_visible()
+        assert await page.locator('#commandForm #agentMode').count()==0
+        assert await page.locator('#attachment').inner_text()=='No file loaded'
+        for width,height in ((1440,900),(800,800),(390,850)):
+            await page.set_viewport_size({'width':width,'height':height})
+            communications=await page.locator('.right>.panel').nth(0).bounding_box()
+            command=await page.locator('.right>.panel').nth(1).bounding_box()
+            assert communications and command and communications['width']>=300
+            assert communications['height']>command['height'],(width,communications,command)
+        await page.set_viewport_size({'width':1440,'height':900})
+        await page.screenshot(path=str(Path(tempfile.gettempdir())/'edwin_panel_layout.png'))
         await page.evaluate("""() => {
             window.__fullscreenToggles=0;
             window.pywebview={api:{toggle_fullscreen:async()=>{window.__fullscreenToggles++}}};
@@ -105,7 +121,9 @@ async def smoke():
         assert no_english_voice=={'voice':None,'spoken':{'lang':'fr-FR','voice':None}}
         await page.locator('#command').fill('who made you?')
         await page.locator('#commandForm button[type=submit]').click()
-        await page.get_by_text('KS MUHAMMAD made me.',exact=True).wait_for(timeout=5000)
+        await page.get_by_text('I was created and developed by KS Muhammad.',exact=True).wait_for(timeout=5000)
+        assert await page.locator('#chatlog .message.user strong').last.inner_text()=='YOU'
+        assert await page.locator('#commandForm #micLanguage').count()==0
         await page.locator('#command').fill('what do you remember?')
         await page.locator('#commandForm button[type=submit]').click()
         await page.get_by_text('I have no saved memories yet.',exact=False).wait_for(timeout=5000)
@@ -122,19 +140,20 @@ async def smoke():
             input.dispatchEvent(new Event('input', {bubbles: true}));
         }""")
         await page.locator('#command').fill('open notepad')
-        await page.locator('#agentSendBtn').click()
-        await page.wait_for_function("document.querySelector('#agentProgress').textContent.includes('Finished')",timeout=12000)
-        planned=await page.locator('#agentPlanBody').inner_text()
-        print('Plan:',planned[:200]);assert 'OPEN APP' in planned
+        await page.locator('#commandForm button[type=submit]').click()
+        await page.get_by_text('Certainly. Notepad is open.',exact=True).wait_for(timeout=12000)
+        assert not await page.locator('#agentPanel').is_visible()
         assert captured_plan['gemini_key']=='CURRENT_TEST_KEY'
-        print('Result (Direct Run):',await page.locator('#agentProgress').text_content())
+        await page.locator('#settingsBtn').click()
         await page.locator('#agentAutoApprove').uncheck()
         await page.locator('#command').fill('open notepad')
-        await page.locator('#agentSendBtn').click()
-        await page.locator('#agentApprove').wait_for(state='visible',timeout=12000)
-        await page.locator('#agentApprove').click()
-        await page.wait_for_function("document.querySelector('#agentProgress').textContent.includes('Finished')",timeout=12000)
-        print('Result (Manual Approve):',await page.locator('#agentProgress').text_content())
+        await page.locator('#commandForm button[type=submit]').click()
+        await page.get_by_text('This action needs your confirmation before EDWIN proceeds.',exact=True).wait_for(timeout=12000)
+        await page.get_by_role('button',name='CONFIRM').click()
+        await page.get_by_text('Certainly. Notepad is open.',exact=True).wait_for(timeout=12000)
+        assert not await page.locator('#agentPanel').is_visible()
+        await page.locator('#settingsBtn').click()
+        await page.locator('#agentAutoApprove').check()
         await page.evaluate("() => { state.connected=false; window.__keylessSpoken=[]; window.__origSpeak=window.speak; window.speak=(t,f,l)=>window.__keylessSpoken.push({t,l}); }")
         previous_assistant_count=await page.locator('#chatlog .message.assistant').count()
         await page.locator('#command').fill('latest space news')
@@ -143,10 +162,29 @@ async def smoke():
         await current_reply.get_by_text('Space news summary from live search.',exact=True).wait_for(timeout=5000)
         await page.wait_for_function("window.__keylessSpoken.length === 1",timeout=5000)
         assert await page.locator('#sourcePanel a.source-link').count()>=1
+        await page.evaluate("() => { state.connected=true; state.apiKey='MOCK_GEMINI_KEY'; }")
+        previous_assistant_count=await page.locator('#chatlog .message.assistant').count()
+        await page.locator('#command').fill('Can you give me the latest UFC news going on?')
+        await page.locator('#commandForm button[type=submit]').click()
+        current_reply=page.locator('#chatlog .message.assistant').nth(previous_assistant_count).locator('p')
+        await current_reply.get_by_text('Space news summary from live search.',exact=True).wait_for(timeout=5000)
+        assert await page.locator('#sourcePanel a.source-link').count()>=1
+        assert captured_search[-1]['text']=='Can you give me the latest UFC news going on?'
         await page.locator('#command').fill('describe my screen')
         await page.locator('#commandForm button[type=submit]').click()
         await page.get_by_text('On Notepad, I see your project draft.',exact=False).wait_for(timeout=5000)
-        await page.wait_for_function("window.__keylessSpoken.length === 2",timeout=5000)
+        await page.wait_for_function("window.__keylessSpoken.length === 3",timeout=5000)
+        await page.evaluate("() => { startListening=()=>{}; }")
+        await page.locator('#micBtn').click()
+        assert await page.locator('#micLabel').inner_text()=='MIC MUTED'
+        await page.locator('#micBtn').click()
+        assert await page.locator('#micLabel').inner_text()=='MIC ACTIVE'
+        await page.evaluate("() => submit('open notepad',true)")
+        await page.locator('#chatlog .message.assistant p').filter(
+            has_text='Certainly. Notepad is open.'
+        ).last.wait_for(timeout=12000)
+        await page.keyboard.press('Escape')
+        assert await page.locator('#chatlog .message.sys').last.locator('p').inner_text()=='Interrupted — listening…'
         await page.evaluate("() => { window.speak=window.__origSpeak; delete window.__origSpeak; }")
         await page.locator('#settingsBtn').click()
         assert await page.locator('#apiKey').is_visible()

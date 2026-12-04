@@ -25,7 +25,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from backend.actions import BASE, OUTPUTS, TOOLS, BrowserSession, do_action
-from backend.agent import make_plan, PlanningError
+from backend.agent import make_plan, PlanningError, requires_confirmation
 from backend.internet import answer_screen_query, answer_without_key
 from backend.memory_store import MemoryStore
 from backend.task_store import TaskStore
@@ -245,7 +245,8 @@ def plan(body:PlanRequest,req:Request):
     with JOBS_LOCK:
         _prune();JOBS[job_id]=row
     return {'job_id':job_id,'status':'needs_approval' if row['steps'] else 'answered',
-            'summary':row['summary'],'steps':row['steps'],'answer':row['answer']}
+            'summary':row['summary'],'steps':row['steps'],'answer':row['answer'],
+            'requires_confirmation':requires_confirmation(row['steps'])}
 
 
 def execute(row:dict):

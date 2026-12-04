@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import datetime as dt
+import email.utils
 import html
 import math
 import operator
@@ -30,7 +31,7 @@ UA_BROWSER = (
 )
 UA_BOT = 'EDWIN-Windows-Assistant/3.0 (local-desktop)'
 
-CREATOR_REPLY = 'KS MUHAMMAD made me.'
+CREATOR_REPLY = 'I was created and developed by KS Muhammad.'
 
 _HTTP_BROWSER = requests.Session()
 _HTTP_BROWSER.headers.update({
@@ -154,6 +155,17 @@ def _decode_ddg_url(href: str) -> str:
         qs = urllib.parse.parse_qs(urllib.parse.urlsplit(raw).query)
         if qs.get('uddg'):
             return qs['uddg'][0]
+    return raw
+
+
+def _decode_bing_news_url(href: str) -> str:
+    raw = str(href or '').strip()
+    parsed = urllib.parse.urlsplit(raw)
+    if parsed.hostname not in ('bing.com', 'www.bing.com') or parsed.path not in ('/news/apiclick', '/news/apiclick.aspx'):
+        return raw
+    target = urllib.parse.parse_qs(parsed.query).get('url', [])
+    if target and urllib.parse.urlsplit(target[0]).scheme in ('http', 'https'):
+        return target[0]
     return raw
 
 
@@ -310,6 +322,59 @@ def weather_lookup(location: str) -> dict[str, Any] | None:
         return None
 
 
+def _publication_datetime(value: str) -> dt.datetime | None:
+    raw = str(value or '').strip()
+    if not raw:
+        return None
+    try:
+        parsed = dt.datetime.fromisoformat(raw.replace('Z', '+00:00'))
+    except ValueError:
+        try:
+            parsed = email.utils.parsedate_to_datetime(raw)
+        except (TypeError, ValueError, OverflowError):
+            return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed.astimezone(dt.timezone.utc)
+
+
+def news_search(query: str, limit: int = 6) -> list[dict[str, str]]:
+    """Fetch dated publisher links from Bing News RSS for current-events questions."""
+    clean = ' '.join(str(query or '').split())[:400]
+    if not clean:
+        raise ValueError('Search query required')
+    limit = max(1, min(10, int(limit)))
+    try:
+        response = _HTTP_BROWSER.get(
+            'https://www.bing.com/news/search',
+            params={'q': clean, 'format': 'rss', 'mkt': 'en-US'},
+            timeout=6,
+        )
+        if not response.ok:
+            return []
+        root = ET.fromstring(response.text)
+    except (requests.RequestException, ET.ParseError, ValueError):
+        return []
+
+    results: list[dict[str, str]] = []
+    for item in root.findall('.//item'):
+        title = _strip_tags(item.findtext('title') or '')
+        url = _decode_bing_news_url(item.findtext('link') or '')
+        snippet = _strip_tags(item.findtext('description') or '')
+        published = _publication_datetime(item.findtext('pubDate') or '')
+        if not title or not url.startswith(('http://', 'https://')) or not published:
+            continue
+        results.append({
+            'title': title,
+            'url': url,
+            'snippet': snippet,
+            'published_at': published.isoformat(),
+        })
+        if len(results) >= limit:
+            break
+    return results
+
+
 def _clean_sentences(text: str, max_sentences: int = 3, max_chars: int = 520) -> str:
     sentences = re.split(r'(?<=[.!?])\s+', ' '.join(text.split()))
     chosen: list[str] = []
@@ -330,7 +395,22 @@ def _clean_sentences(text: str, max_sentences: int = 3, max_chars: int = 520) ->
 def _extract_search_topic(query: str) -> tuple[str, str, bool]:
     """Return (web_query, wiki_topic, is_encyclopedic_question)."""
     q = ' '.join(query.strip().split())
-    is_live_news = bool(re.search(r'\b(?:latest|news|today|current|live|score|price|stock|update|updates|2025|2026)\b', q, re.I))
+    q = re.sub(
+        r'^(?:(?:can|could|would) you (?:please )?(?:give me|tell me|show me|find|search for|look up|share|provide)\s+|'
+        r'(?:please\s+)?(?:give me|tell me|show me|find me|look up|search for|share|provide)\s+)',
+        '',
+        q,
+        flags=re.I,
+    )
+    q = re.sub(r'^(?:what(?:\'s| is| are| was| were) (?:the )?|do you know (?:the )?)', '', q, flags=re.I)
+    q = re.sub(r'\s+(?:going on|happening right now|happening these days|going on right now)[?.!]*$', '', q, flags=re.I)
+    q = re.sub(r'^(?:the|a|an)\s+', '', q, flags=re.I)
+    q = ' '.join(q.strip(' ?.!').split())
+    is_live_news = bool(re.search(
+        r'\b(?:latest|news|headlines|today|current|live|recent|yesterday|breaking|score|price|stock|update|updates|right now|going on|this week|this month)\b',
+        q,
+        re.I,
+    ))
     encyclopedic = (not is_live_news) and bool(re.match(
         r'^(?:who|what|where|when|why|how)\s+(?:is|are|was|were|does|did|do)\b|^(?:tell me about|explain|define|summary of)\b',
         q,
@@ -349,6 +429,67 @@ def _extract_search_topic(query: str) -> tuple[str, str, bool]:
         flags=re.I,
     ).strip(' ?.!') or web_q
     return web_q, wiki_topic, encyclopedic
+
+
+_QUERY_STOP_WORDS = {
+    'latest', 'news', 'headline', 'headlines', 'today', 'current', 'live', 'recent',
+    'update', 'updates', 'going', 'happening', 'now', 'please', 'about', 'what',
+    'when', 'where', 'who', 'why', 'how', 'the', 'a', 'an', 'is', 'are', 'was',
+    'were', 'for', 'with', 'from', 'into', 'and', 'or', 'on', 'in', 'of', 'to',
+    'can', 'you', 'me', 'give', 'tell', 'show', 'share', 'provide',
+}
+
+
+def _relevant_results(query: str, results: list[dict[str, str]]) -> list[dict[str, str]]:
+    terms = {
+        word for word in re.findall(r'[a-z0-9]+', query.lower())
+        if len(word) > 1 and word not in _QUERY_STOP_WORDS
+    }
+    if not terms:
+        return results
+    ranked: list[tuple[int, int, dict[str, str]]] = []
+    for index, result in enumerate(results):
+        text = (result.get('title', '') + ' ' + result.get('snippet', '')).lower()
+        score = sum(1 for term in terms if term in text)
+        if score:
+            ranked.append((score, -index, result))
+    ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return [result for _, _, result in ranked]
+
+
+def _verified_recent_news(results: list[dict[str, str]], days: int = 30) -> list[dict[str, str]]:
+    """Keep only dated recent articles and prefer publication dates read from the publisher page."""
+    recent: list[dict[str, str]] = []
+    now = dt.datetime.now(dt.timezone.utc)
+    candidates = []
+    for item in results[:4]:
+        feed_date = _publication_datetime(item.get('published_at', ''))
+        if not feed_date or (now - feed_date).days > days or feed_date > now + dt.timedelta(days=1):
+            continue
+        candidates.append((item, feed_date))
+
+    def publisher_date(item: dict[str, str]) -> dt.datetime | None:
+        try:
+            article = do_action('read_webpage', {'url': item['url']}, BrowserSession())
+            return _publication_datetime(article.get('published_at', ''))
+        except Exception:
+            return None
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        checked = [pool.submit(publisher_date, item) for item, _ in candidates]
+        for (item, feed_date), future in zip(candidates, checked):
+            try:
+                verified_date = future.result(timeout=14)
+            except Exception:
+                verified_date = None
+            if verified_date:
+                if (now - verified_date).days > days or verified_date > now + dt.timedelta(days=1):
+                    continue
+                item = {**item, 'published_at': verified_date.date().isoformat(), 'date_verified': 'publisher'}
+            else:
+                item = {**item, 'published_at': feed_date.date().isoformat(), 'date_verified': 'news-index'}
+            recent.append(item)
+    return recent
 
 
 def _resolve_followup(query: str, history: list[dict[str, str]] | None) -> str:
@@ -397,9 +538,10 @@ def _ollama_chat(query: str, history: list[dict[str, str]] | None = None, contex
             return None
         model = next((m for m in models if not re.search(r'embed', m, re.I)), models[0])
         sys_msg = (
-            'You are EDWIN, a sharp, concise Jarvis-like Windows AI assistant. '
-            'Your creator is KS MUHAMMAD; if asked who made/created you, always say: KS MUHAMMAD made me. '
-            'Keep answers clear, exact, and natural to speak aloud.'
+            'You are EDWIN, a clear, concise Windows AI assistant. '
+            'If asked who created and developed you, answer exactly: I was created and developed by KS Muhammad. '
+            'Keep answers clear, exact, and natural to speak aloud. '
+            'When using reference context, do not add facts that are not supported by it.'
         )
         if context:
             sys_msg += '\n\nReference context:\n' + context[:2500]
@@ -509,6 +651,28 @@ def is_creator_question(query: str) -> bool:
     ))
 
 
+def _summarize_recent_news(query: str, results: list[dict[str, str]]) -> str:
+    if not results:
+        return ''
+    lines: list[str] = []
+    for item in results[:3]:
+        summary = _clean_sentences(item.get('snippet', ''), max_sentences=1, max_chars=260)
+        if not summary:
+            continue
+        source_date = item.get('published_at', '')
+        date_note = f" ({source_date})" if source_date else ''
+        if item.get('date_verified') == 'publisher':
+            date_note += ' · publisher date confirmed'
+        elif item.get('date_verified') == 'news-index':
+            date_note += ' · news index date'
+        lines.append(f"• {summary}{date_note}")
+    if not lines:
+        return ''
+    subject = re.sub(r'\b(?:latest|news|headlines|today|current|recent|going on|happening right now)\b', '', query, flags=re.I)
+    subject = ' '.join(subject.split()).strip(' ?.!') or 'the topic'
+    return f'Recent developments for {subject}:\n' + '\n'.join(lines)
+
+
 def _pick_best_answer(question: str, web_results: list[dict[str, str]], wiki: dict[str, str] | None) -> str:
     """Select the exact sentences that directly answer the user's question and strip citation noise."""
     stop = {'what', 'who', 'where', 'when', 'why', 'how', 'is', 'are', 'was', 'were', 'the', 'a', 'an', 'of', 'in', 'on', 'for', 'to', 'and', 'tell', 'me', 'about'}
@@ -593,7 +757,7 @@ def answer_without_key(
     if re.fullmatch(r'(?:who are you|what are you|what is edwin|what can you do|help)', low):
         return {
             'reply': (
-                'I am EDWIN, created by KS MUHAMMAD. Even without a Gemini API key, I can answer questions using live internet search, '
+                'I am EDWIN. Even without a Gemini API key, I can answer questions using live internet search, '
                 'check weather and system status, solve math, remember local notes, read and click elements on your screen, '
                 'write prompts into ChatGPT or any app, play YouTube videos, and speak every response aloud.'
             ),
@@ -677,7 +841,7 @@ def answer_without_key(
                 'query': f'weather {city}',
             }
 
-    # 8. Fast parallel live internet search + Wikipedia knowledge synthesis
+    # 8. Search using the subject, not the conversational lead-in.
     topic, wiki_topic, encyclopedic = _extract_search_topic(q)
     cache_key = q.lower()
     with _CACHE_LOCK:
@@ -685,12 +849,21 @@ def answer_without_key(
         if cached and time.monotonic() - cached[0] < _CACHE_TTL:
             return dict(cached[1])
 
-    want_wiki = encyclopedic or (len(wiki_topic.split()) <= 3 and not re.search(r'\b(?:latest|news|today|price|score|live)\b', topic, re.I))
+    is_news_request = bool(re.search(
+        r'\b(?:news|headlines|going on|happening right now|recent developments|current developments|breaking news|yesterday|last night|this week|this month)\b|'
+        r'\blatest\b(?!\s+(?:price|stock|score|weather|temperature|forecast))',
+        topic,
+        re.I,
+    ))
+    want_wiki = encyclopedic or (
+        len(wiki_topic.split()) <= 3
+        and not re.search(r'\b(?:latest|news|today|price|score|live|current|recent)\b', topic, re.I)
+    )
     web_results: list[dict[str, str]] = []
     wiki: dict[str, str] | None = None
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        fut_web = pool.submit(web_search, topic, 6)
+        fut_web = pool.submit(news_search if is_news_request else web_search, topic, 6)
         fut_wiki = pool.submit(wikipedia_lookup, wiki_topic) if want_wiki else None
         try:
             web_results = fut_web.result(timeout=6.0)
@@ -702,12 +875,20 @@ def answer_without_key(
             except Exception:
                 wiki = None
 
+    web_results = _relevant_results(topic, web_results)
+    if is_news_request:
+        web_results = _verified_recent_news(web_results)
+
     sources: list[dict[str, str]] = []
     for item in web_results:
         if len(sources) >= 5:
             break
         if not any(s['uri'] == item['url'] for s in sources):
-            sources.append({'title': item['title'], 'uri': item['url']})
+            source = {'title': item['title'], 'uri': item['url']}
+            if item.get('published_at'):
+                source['published_at'] = item['published_at']
+                source['date_verified'] = item.get('date_verified', '')
+            sources.append(source)
     if wiki and len(sources) < 5 and not any(s['uri'] == wiki['url'] for s in sources):
         sources.append({'title': f"Wikipedia · {wiki['title']}", 'uri': wiki['url']})
 
@@ -723,7 +904,10 @@ def answer_without_key(
         web_ctx = '\n'.join(filter(None, [
             mem_notes,
             f"Wikipedia: {wiki['summary']}" if wiki else '',
-            '\n'.join(f"- {x['title']}: {x['snippet']}" for x in web_results[:4]),
+            '\n'.join(
+                f"- {x['title']} ({x.get('published_at', 'date unavailable')}): {x['snippet']}"
+                for x in web_results[:4]
+            ),
         ]))
         ollama_ans = _ollama_chat(raw_q, history=history, context=web_ctx)
         if ollama_ans:
@@ -734,7 +918,17 @@ def answer_without_key(
                 _QUERY_CACHE[cache_key] = (time.monotonic(), res)
             return res
 
-    best_answer = _pick_best_answer(q, web_results, wiki)
+    if is_news_request:
+        news_summary = _summarize_recent_news(topic, web_results)
+        if news_summary:
+            res = {'reply': news_summary, 'sources': sources, 'query': topic}
+            with _CACHE_LOCK:
+                if len(_QUERY_CACHE) > 64:
+                    _QUERY_CACHE.clear()
+                _QUERY_CACHE[cache_key] = (time.monotonic(), res)
+            return res
+
+    best_answer = _pick_best_answer(topic, web_results, wiki)
     if best_answer:
         res = {'reply': best_answer, 'sources': sources, 'query': topic}
         with _CACHE_LOCK:

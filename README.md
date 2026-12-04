@@ -6,14 +6,14 @@ A local-first **Windows desktop AI assistant** combining a futuristic Rajdhani h
 
 ## Key Features
 
-- **Windows & Browser Agent (Direct Run + Screen Vision + Write Anywhere)**
+- **Windows Automation, Screen Vision & Write Anywhere**
   - Natural-language planning via Google Gemini (`make_plan`) plus instant **offline deterministic shortcuts** (`open notepad`, `play believer in youtube`, `read my screen`, `write a prompt about AI in chatgpt`, `write Hello in notepad`, `volume up`, `minimize chrome`, `screenshot`, `system status`).
   - **Screen Vision & Visual Clicking:** `read_screen` and `/screen/analyze` capture the active screen/window for Windows `Windows.Media.Ocr`, UIAutomation inspection, and Gemini Multimodal Vision (when keyed) or local Ollama/OCR summaries; `click_text` locates buttons, links, and labels on screen by name via UIA + OCR word bounding boxes (`"click Save"`).
   - **Write Anywhere & YouTube Playback:** `write_in_app` focuses or launches apps (or opens/targets ChatGPT) via Win32 + UIAutomation to write prompts/text anywhere; `play_youtube` resolves and plays the top matching video directly.
-  - **Direct Run enabled by default:** Windows actions execute immediately without stopping at an Approve/Deny prompt (uncheck **Direct Run** in the Agent panel anytime to review plans before execution).
+  - Routine Windows actions run from the Command field without opening an execution panel; success is reported only after Windows confirms the application launch. Sensitive actions still require confirmation. Automation and routine-action approval settings remain under Setup.
   - **Allowlisted tools:** Every plan is schema-validated against allowlisted tools (`TOOLS`); no raw shell/PowerShell/Python eval is exposed, and file writes are confined to `outputs/`.
 - **Keyless Live Internet Search, Multi-Turn Context, Ollama & Voice**
-  - Works out of the box even without a Gemini API key: `/assistant/reply` (`backend/internet.py`) tracks multi-turn follow-up context, auto-detects local Ollama (`127.0.0.1:11434`) if running, answers questions via live web search (Bing RSS + Wikipedia), reads public webpages (with SSRF-checked redirects), checks live weather (Open-Meteo), solves math safely, syncs `MemoryStore` notes, and **speaks every response aloud** via free Edge Neural TTS (`edge-tts`) with browser speech fallback.
+  - Current-information requests use the full question to search relevant topics through `/assistant/reply` (`backend/internet.py`), with recent-news dates checked against publisher pages when available (otherwise explicitly marked as news-index dates) and clickable publisher links. If live results are unavailable, EDWIN says so instead of inventing an answer. The same endpoint tracks multi-turn context, can use local Ollama, reads public webpages, checks live weather, solves math, syncs `MemoryStore` notes, and supports Edge Neural TTS with browser speech fallback.
 - **Security-First Local Architecture**
   - Binds exclusively to `127.0.0.1` on an ephemeral port with a per-launch `x-edwin-token`, `Host` and `Origin` checks, and `Cache-Control: no-store`.
   - Loopback proxies for Gemini (`/gemini/proxy`) and VoiceStudio (`/voice/voicestudio`) prevent key leakage in URLs, block private/link-local/metadata SSRF targets, and enforce payload limits.

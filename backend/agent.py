@@ -95,6 +95,12 @@ Return valid JSON only; no Markdown.'''
 def offline_plan(instruction: str) -> dict[str, Any] | None:
     """Deterministic Windows & internet shortcuts that work without an LLM key."""
     q=instruction.strip()
+    q=re.sub(
+        r'^(?:(?:can|could|would) you (?:please )?(?=(?:open|launch|start|run|close|minimize|maximize|restore|focus|click|play|pause|mute|unmute|type|write|read|look|scan|inspect|summarize|search|google|visit|go to|take|check|show|increase|decrease|turn|volume|list|archive|ask)\b)|please\s+)',
+        '',
+        q,
+        flags=re.I,
+    ).strip()
     low=q.lower()
     websites={
         'youtube':'https://www.youtube.com','google':'https://www.google.com',
@@ -115,7 +121,7 @@ def offline_plan(instruction: str) -> dict[str, Any] | None:
             return {'summary':f'Play "{yt_q}" on YouTube','steps':[{'tool':'play_youtube','args':{'query':yt_q}}]}
     m=re.fullmatch(r'(?:please\s+)?(?:open|launch|start|run)\s+(.+?)[.!]?',low)
     if m:
-        target=m.group(1).rstrip(' .!')
+        target=m.group(1).rstrip(' .!?')
         if target in websites:
             return {'summary':'Open '+target,'steps':[{'tool':'open_url','args':{'url':websites[target]}}]}
         if target in folders:
@@ -212,6 +218,18 @@ def offline_plan(instruction: str) -> dict[str, Any] | None:
     if low in ('show my windows','list windows','what windows are open'):
         return {'summary':'List visible Windows windows','steps':[{'tool':'list_windows','args':{}}]}
     return None
+
+
+CONFIRMATION_TOOLS = {
+    'clipboard_read', 'read_file', 'list_folder', 'write_text_file', 'archive_folder',
+    'window_control', 'hotkey', 'click', 'click_text', 'type_text', 'write_in_app',
+    'clipboard_copy', 'browser_click', 'browser_fill', 'browser_press',
+}
+
+
+def requires_confirmation(steps: list[dict[str, Any]]) -> bool:
+    """Keep potentially private, destructive, or externally-submitting actions opt-in."""
+    return any(step.get('tool') in CONFIRMATION_TOOLS for step in steps)
 
 
 def validate_plan(data: dict[str, Any]) -> dict[str, Any]:

@@ -1,11 +1,12 @@
 import os
 import uuid
+import datetime as dt
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.agent import offline_plan, validate_plan, PlanningError
+from backend.agent import offline_plan, validate_plan, PlanningError, requires_confirmation
 from backend.actions import validate_url, do_action, BrowserSession, OUTPUTS
 from server import app, TOKEN, DesktopWindowApi, _DesktopJsBridge
 
@@ -48,6 +49,7 @@ def test_offline_tools_and_approval():
     r=client.post('/agent/plan',headers=HEADERS,json={'text':'open notepad'})
     assert r.status_code==200,r.text
     data=r.json(); assert data['steps'][0]['tool']=='open_app'
+    assert data['requires_confirmation'] is False
     task=client.get('/agent/status/'+data['job_id'],headers=HEADERS).json()
     assert task['status']=='planned' and not task['results']
     cancellation=client.post('/agent/cancel',headers=HEADERS,json={'job_id':data['job_id']})
@@ -93,6 +95,7 @@ def test_open_app_uses_shell_launch_and_reports_app(monkeypatch,tmp_path):
     monkeypatch.setattr(actions.shutil,'which',lambda command:None)
     launched=[]
     monkeypatch.setattr(actions.os,'startfile',launched.append)
+    monkeypatch.setattr(actions,'_wait_for_app_launch',lambda app,command:None)
     result=actions.do_action('open_app',{'app':'notepad'},actions.BrowserSession())
     assert result=={'message':'Opened notepad'}
     assert launched==[str(executable)]
@@ -119,6 +122,15 @@ def test_validation_and_no_shell():
         validate_url('https://localhost/private',read=True)
     with pytest.raises(ValueError):
         do_action('hotkey',{'keys':'ctrl+alt+delete'},BrowserSession())
+    assert requires_confirmation([{'tool':'open_app'}]) is False
+    assert requires_confirmation([{'tool':'window_control','args':{'action':'close'}}]) is True
+    assert requires_confirmation([{'tool':'write_in_app'}]) is True
+
+
+def test_offline_planner_routes_polite_app_commands():
+    plan=offline_plan('Can you open Notepad?')
+    assert plan['steps']==[{'tool':'open_app','args':{'app':'notepad'}}]
+    assert offline_plan('Could you please launch calculator?')['steps'][0]['args']['app']=='calculator'
 
 
 def test_targeted_typing_plan_and_visible_window_matching(monkeypatch):
@@ -230,9 +242,9 @@ def test_keyless_assistant_math_search_and_endpoint(monkeypatch):
     assert internet.safe_math_eval('__import__("os")') is None
 
     for creator_q in ('who made you','who created edwin','who is your developer','who built you?'):
-        assert internet.answer_without_key(creator_q)['reply']=='KS MUHAMMAD made me.'
+        assert internet.answer_without_key(creator_q)['reply']=='I was created and developed by KS Muhammad.'
         r_c=client.post('/assistant/reply',headers=HEADERS,json={'text':creator_q})
-        assert r_c.status_code==200 and r_c.json()['reply']=='KS MUHAMMAD made me.'
+        assert r_c.status_code==200 and r_c.json()['reply']=='I was created and developed by KS Muhammad.'
 
     monkeypatch.setattr(internet,'wikipedia_lookup',lambda topic:{
         'title':'Quantum computing',
@@ -253,6 +265,56 @@ def test_keyless_assistant_math_search_and_endpoint(monkeypatch):
 
     math_resp=client.post('/assistant/reply',headers=HEADERS,json={'text':'calculate 12 * 15'})
     assert math_resp.status_code==200 and '180' in math_resp.json()['reply']
+
+
+def test_live_news_query_extraction_relevance_and_publication_dates(monkeypatch):
+    import backend.internet as internet
+    query='Can you give me the latest UFC news going on?'
+    web_query,wiki_topic,encyclopedic=internet._extract_search_topic(query)
+    assert web_query=='latest UFC news'
+    assert 'ufc' in wiki_topic.lower()
+    assert not encyclopedic
+    assert internet._extract_search_topic(
+        'Could you tell me what are the latest Elden Ring updates happening right now?'
+    )[0]=='latest Elden Ring updates'
+    assert internet._extract_search_topic(
+        'Please share current developments in AI this week'
+    )[0]=='current developments in AI this week'
+    assert internet._decode_bing_news_url(
+        'https://www.bing.com/news/apiclick.aspx?url=https%3A%2F%2Fexample.com%2Fstory'
+    )=='https://example.com/story'
+
+    now=dt.datetime.now(dt.timezone.utc)
+    captured={}
+    def fake_news_search(topic,limit=6):
+        captured['query']=topic
+        return [
+            {'title':'UFC announces event update','url':'https://example.com/ufc-news',
+             'snippet':'The UFC announced a new event date and a main-event change today.',
+             'published_at':now.isoformat()},
+            {'title':'Canva templates and dictionary definition','url':'https://example.com/unrelated',
+             'snippet':'Can refers to a metal container and Canva templates.' ,'published_at':now.isoformat()},
+        ]
+    monkeypatch.setattr(internet,'news_search',fake_news_search)
+    monkeypatch.setattr(internet,'do_action',lambda *args,**kwargs:{
+        'published_at':now.date().isoformat(),
+    })
+    monkeypatch.setattr(internet,'_is_ollama_up',lambda:False)
+    answer=internet.answer_without_key(query)
+    assert captured['query']=='latest UFC news'
+    assert 'UFC announced a new event date' in answer['reply']
+    assert [item['uri'] for item in answer['sources']]==['https://example.com/ufc-news']
+    assert answer['sources'][0]['published_at']==now.date().isoformat()
+    assert answer['sources'][0]['date_verified']=='publisher'
+
+    old_date=(now-dt.timedelta(days=60)).isoformat()
+    monkeypatch.setattr(internet,'news_search',lambda topic,limit=6:[{
+        'title':'UFC old news','url':'https://example.com/old','snippet':'Old UFC report.',
+        'published_at':old_date,
+    }])
+    unavailable=internet.answer_without_key('latest UFC news from sixty days ago')
+    assert unavailable['sources']==[]
+    assert 'could not reach live internet search' in unavailable['reply'].lower()
 
 
 def test_read_webpage_follows_public_redirects_and_blocks_private_redirect(monkeypatch):
@@ -276,8 +338,17 @@ def test_read_webpage_follows_public_redirects_and_blocks_private_redirect(monke
     with pytest.raises(ValueError,match='Local/internal'):
         do_action('read_webpage',{'url':'http://example.com'},BrowserSession())
 
+    article=(
+        '<html><head><title>Article</title><script type="application/ld+json">'
+        '{"@type":"NewsArticle","datePublished":"2026-12-03T08:30:00Z"}'
+        '</script></head><body><article>Current article content</article></body></html>'
+    )
+    monkeypatch.setattr(actions.requests,'get',lambda *args,**kwargs:FakeResp(text=article))
+    page=do_action('read_webpage',{'url':'https://example.com/article'},BrowserSession())
+    assert page['published_at']=='2026-12-03T08:30:00Z'
 
-def test_jarvis_screen_youtube_and_write_anywhere(monkeypatch,tmp_path):
+
+def test_edwin_screen_youtube_and_write_anywhere(monkeypatch,tmp_path):
     yt=offline_plan('play believer in youtube')
     assert yt['steps'][0]=={'tool':'play_youtube','args':{'query':'believer'}}
     yt2=offline_plan('open youtube and play imagine dragons believer')
@@ -294,8 +365,8 @@ def test_jarvis_screen_youtube_and_write_anywhere(monkeypatch,tmp_path):
     gpt_topic=offline_plan('write a prompt about black holes in chatgpt')
     assert gpt_topic['steps'][0]['tool']=='write_in_app'
     assert 'black holes' in gpt_topic['steps'][0]['args']['text'].lower()
-    note=offline_plan('write Hello Jarvis in notepad')
-    assert note['steps'][0]=={'tool':'write_in_app','args':{'text':'Hello Jarvis','target':'notepad','submit':False}}
+    note=offline_plan('write Hello EDWIN in notepad')
+    assert note['steps'][0]=={'tool':'write_in_app','args':{'text':'Hello EDWIN','target':'notepad','submit':False}}
 
     import backend.screen_vision as sv
     opened=[]

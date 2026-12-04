@@ -3,6 +3,7 @@ No shell execution, arbitrary Python execution, credential extraction, or hidden
 """
 from __future__ import annotations
 import ipaddress
+import json
 import os
 import re
 import shutil
@@ -295,6 +296,35 @@ def _resolve_app_command(app: str) -> str | None:
     return None
 
 
+def _wait_for_app_launch(app: str, command: str, timeout: float = 6.0) -> None:
+    """Wait for a live process (and a visible Notepad window) before reporting success."""
+    import psutil
+
+    expected = Path(command).name.casefold()
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        running = False
+        for process in psutil.process_iter(['name', 'exe']):
+            try:
+                info = process.info
+                names = {
+                    Path(str(info.get('name') or '')).name.casefold(),
+                    Path(str(info.get('exe') or '')).name.casefold(),
+                }
+                if expected in names:
+                    running = True
+                    break
+            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+                continue
+        if running:
+            if app == 'notepad' and not any('notepad' in w['title'].casefold() for w in _visible_windows()):
+                time.sleep(.2)
+                continue
+            return
+        time.sleep(.2)
+    raise TimeoutError(f'Windows did not confirm that {app} opened.')
+
+
 def _save_image(image_bytes: bytes, prefix: str) -> dict[str, Any]:
     import uuid
     name = f'{prefix}_{int(time.time())}_{uuid.uuid4().hex[:5]}.png'
@@ -322,6 +352,7 @@ def do_action(name: str, args: dict[str, Any], browser: BrowserSession) -> dict[
         if not cmd:
             raise FileNotFoundError(f'{app} is not installed or its launcher could not be found.')
         os.startfile(cmd)  # type: ignore[attr-defined]
+        _wait_for_app_launch(app, cmd)
         return {'message': f'Opened {app}'}
     if name == 'open_folder':
         if os.name != 'nt': raise RuntimeError('Windows only')
@@ -431,12 +462,52 @@ def do_action(name: str, args: dict[str, Any], browser: BrowserSession) -> dict[
         finally:
             response.close()
         soup = BeautifulSoup(raw, 'html.parser')
+        published_at = ''
+        for selector, attr in (
+            ('meta[property="article:published_time"]', 'content'),
+            ('meta[property="og:published_time"]', 'content'),
+            ('meta[name="datePublished"]', 'content'),
+            ('meta[name="pubdate"]', 'content'),
+            ('meta[name="date"]', 'content'),
+            ('meta[itemprop="datePublished"]', 'content'),
+            ('time[datetime]', 'datetime'),
+        ):
+            date_node = soup.select_one(selector)
+            value = str(date_node.get(attr, '')).strip() if date_node else ''
+            if value:
+                published_at = value[:80]
+                break
+        if not published_at:
+            for node in soup.select('script[type="application/ld+json"]'):
+                try:
+                    structured = json.loads(node.string or node.get_text())
+                except (TypeError, ValueError):
+                    continue
+                pending = [structured]
+                while pending and not published_at:
+                    value = pending.pop()
+                    if isinstance(value, dict):
+                        date_value = value.get('datePublished')
+                        if isinstance(date_value, str) and date_value.strip():
+                            published_at = date_value.strip()[:80]
+                            break
+                        pending.extend(child for child in value.values() if isinstance(child, (dict, list)))
+                    elif isinstance(value, list):
+                        pending.extend(value)
+                if published_at:
+                    break
         for node in soup(['script','style','nav','footer','aside','noscript']): node.decompose()
         main = soup.select_one('article') or soup.select_one('main') or soup
         txt = ' '.join(main.get_text(' ', strip=True).split())[:7500]
         if len(txt) < 120 and main is not soup:
             txt = ' '.join(soup.get_text(' ', strip=True).split())[:7500]
-        return {'message':'Fetched public page', 'url':url, 'title':soup.title.get_text(strip=True) if soup.title else '', 'text':txt}
+        return {
+            'message':'Fetched public page',
+            'url':url,
+            'title':soup.title.get_text(strip=True) if soup.title else '',
+            'text':txt,
+            'published_at':published_at,
+        }
     if name == 'list_windows':
         windows = _visible_windows()
         return {'message':f'{len(windows)} visible windows', 'windows':[x['title'] for x in windows]}
